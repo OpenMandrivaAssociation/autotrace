@@ -7,13 +7,12 @@
 
 Summary:	Program for converting bitmap to vector graphics
 Name:		autotrace
-Version:	0.31.10
+Version:	0.31.14
 Release:	1
 Group:		Publishing
 License:	GPLv2+ and LGPLv2+
 URL:		https://autotrace.sourceforge.net
 Source0:	https://github.com/autotrace/autotrace/archive/refs/tags/%{version}.tar.gz
-Patch0:		autotrace-0.31.9-linkage.patch
 BuildRequires:	libtool-base
 BuildRequires:	slibtool
 BuildRequires:	pstoedit-devel
@@ -71,9 +70,8 @@ developing applications based on autotrace.
 %autosetup -p1
 ./autogen.sh
 
-%configure
-
 %build
+%configure
 %make_build
 
 %install
@@ -81,8 +79,26 @@ developing applications based on autotrace.
 
 %find_lang %{name}
 
+# Train on the bundled corpus. The real binary is the libtool one under
+# .libs; the wrapper in the build root is not what the profile merge sees.
+%pgo
+if [ ! -x .libs/autotrace ]; then
+	echo "PGO: instrumented autotrace not found" >&2
+	find . -type f -name autotrace || true
+	exit 1
+fi
+export LD_LIBRARY_PATH="$PWD/.libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+train=$(mktemp -d)
+trap 'rm -rf "$train"' EXIT
+for img in question-sign text-sans directed-graph; do
+	.libs/autotrace -output-format svg -output-file "$train/out.svg" \
+		"tests/corpus/images/${img}.png"
+	.libs/autotrace -centerline -output-format svg -output-file "$train/center.svg" \
+		"tests/corpus/images/${img}.png"
+done
+
 %files -f %{name}.lang
-%doc AUTHORS ChangeLog COPYING FAQ THANKS
+%doc AUTHORS COPYING NEWS README.md THANKS
 %{_bindir}/autotrace
 %{_mandir}/man1/*
 
